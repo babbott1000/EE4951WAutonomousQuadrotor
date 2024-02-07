@@ -13,6 +13,10 @@
 
 
 
+```
+Make sure to write down any packages/software you have to install
+```
+
 
 
 This is where we should put code documentation (other places too, but we should for sure have it in the repo). Probably have seperate sections for the game controller interface, VICON Tracker interface, Drone interface, and the main control loop.
