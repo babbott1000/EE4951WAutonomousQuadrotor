@@ -1,2 +1,0 @@
-Remove this file once other files are added to the folder
-This is just here to make sure git recognizes the directory structure
