@@ -60,9 +60,9 @@ class DroneController:
 
         # Start a separate thread to do the motor test.
         # Do not hijack the calling thread!
-        self.input_thread = Thread(target=self._watch_for_key_press)
+        self.input_thread = Thread(target=self._watch_for_key_press, daemon=True)
         self.input_thread.start()
-        self.control_thread = Thread(target=self._control_loop)
+        self.control_thread = Thread(target=self._control_loop, daemon=True)
         self.control_thread.start()
 
     def _connection_failed(self, link_uri, msg):
@@ -139,11 +139,11 @@ class DroneController:
     def PID_control(self, x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
         """ Takes in positional data and returns control parameters (roll, pitch, thrust) """
         # Gains
-        Kpx=0
-        Kpy=0
-        Kpz=1.197
-        Kdx=0
-        Kdy=0
+        Kpx=0.15
+        Kpy=0.15
+        Kpz=2.4
+        Kdx=0.038
+        Kdy=0.038
         kdz=0.4104
 
         # Apply Negative FB
@@ -176,25 +176,29 @@ class DroneController:
         phi = Kpy*y_error[-1] + Kdy*dy
         thrust = Kpz*z_error[-1] + kdz*dz
 
+        theta = np.rad2deg(theta)
+        phi = np.rad2deg(phi)
+
         # Setting saturation
-        if theta > np.deg2rad(10):
-            theta = np.deg2rad(10)
-        if phi > np.deg2rad(10):
-            phi = np.deg2rad(10)
+        if theta > 10:
+            theta = 10
+        if phi > 10:
+            phi = 10
         if thrust > 2.3346:
             thrust = 2.23346
         elif thrust < 0:
             thrust = 0
         thrust = thrust*(50000/2.3346) + 10001
         
-        return (theta, phi, int(thrust))
+        # Drone's z-axis points down, so flip the sign of the roll to compensate
+        return (theta, -phi, int(thrust))
 
     def _control_loop(self):
         """ The main loop of the controller code """
         # These goals are in standard unts for mocap (should be in meters)
         x_goal = 0
         y_goal = 0
-        z_goal = 1
+        z_goal = 1.5
 
         # Initialize position and time buffers
         x_pos = np.zeros(TimeSize)
@@ -202,6 +206,9 @@ class DroneController:
         z_pos = np.zeros(TimeSize)
         # Time buffers should be different so there are no divide by zero errors at startup
         times = np.array([0.01, 0.02, 0.04, 0.05, 0.07])
+
+        # Unlock startup thrust protection
+        self._cf.commander.send_setpoint(0, 0, 0, 0)
 
         while self.control:
             X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data()
@@ -224,10 +231,10 @@ class DroneController:
                     times[i]=times[i+1]
                 times[-1]=new_time
 
-            roll, pitch, thrust = self.PID_control(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times)
+            pitch, roll, thrust = self.PID_control(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times)
             
-            print(thrust, "              ", end="\r")
-            # self._cf.commander.send_setpoint(0, 0, 0, 20000)
+            print(thrust, "    \t", roll, "    \t", pitch, "    \t", end="\r")
+            self._cf.commander.send_setpoint(roll, pitch, 0, thrust)
 
         # This is where we would put any code to be run before the program ends
         print("\nKill button pressed, shutting down")
