@@ -1,11 +1,18 @@
 import numpy as np
 import math
 import time
+import keyboard
+
+import logging
+import time
 from threading import Thread
-from queue import Queue
 import motioncapture
 
+import cflib
+from cflib.crazyflie import Crazyflie
+from cflib.utils import uri_helper
 
+uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7')
 
 TimeSize=5
 
@@ -17,183 +24,227 @@ host_name = '128.101.167.111'
 mocap_system_type = 'vicon'
 
 # The name of the rigid body that represents the Crazyflie (VICON object name)
-rigid_body_name = 'box'
-
-class MocapWrapper(Thread):
-    def __init__(self, body_name, queue):
-        Thread.__init__(self)
-
-        self.body_name = body_name
-        self._stay_open = True
-        self.queue = queue
-
-        self.start()
-
-    def close(self):
-        self._stay_open = False
-
-    def run(self):
-        cur_time = None
-        prev_time = None
-        mc = motioncapture.connect(mocap_system_type, {'hostname': host_name})
-        while self._stay_open:
-            mc.waitForNextFrame()
-            for name, obj in mc.rigidBodies.items():
-                if name == self.body_name:
-                    cur_time = time.time()
-                    # Only send new data if the timestamp is different
-                    if cur_time != prev_time:
-                        self.queue.put((obj.position, obj.rotation.w, obj.rotation.x, obj.rotation.y, obj.rotation.z, cur_time))
-                        prev_time = cur_time
+rigid_body_name = 'drone2'
 
 
 
-def getPositionData(queue):
-    pos, q_w, q_x, q_y, q_z, ts = queue.get()
-    # Sometimes Vicon sends data packets that have x, y, and z as either extremely large values or all zero (they're floats so something like 1e-30)
-    # Discard that packet and wait for the next one
-    while (abs(pos[0]) < 1.0e-9 or abs(pos[0]) > 1.0e4) and (abs(pos[1]) < 1.0e-9 or abs(pos[1]) > 1.0e4) and (abs(pos[2]) < 1.0e-9 or abs(pos[2]) > 1.0e4):
-        pos, q_w, q_x, q_y, q_z, ts = queue.get()
-    print()
-    print(pos)
-    print(abs(pos[0]) < 1.0e-9 or abs(pos[0]) > 1.0e4)
-    print(abs(pos[1]) < 1.0e-9 or abs(pos[1]) > 1.0e4)
-    print(abs(pos[2]) < 1.0e-9 or abs(pos[2]) > 1.0e4)
-    print((abs(pos[0]) < 1.0e-9 or abs(pos[0]) > 1.0e4) and (abs(pos[1]) < 1.0e-9 or abs(pos[1]) > 1.0e4) and (abs(pos[2]) < 1.0e-9 or abs(pos[2]) > 1.0e4))
-    print(q_w, q_x, q_y, q_z)
-    print(ts)
-    
-    yaw = math.atan2(2*(q_w*q_z + q_x*q_y), 1 - 2*(q_y*q_y + q_z*q_z))
-
-    return pos[0], pos[1], pos[2], yaw, ts
+logging.basicConfig(level=logging.ERROR)
 
 
 
-# For the control function the yaw rotational transformation matrix should have already been applied.
-# So that the x y and z axis for the drone and the goal are parallel.
+class DroneController:
+    """Example that connects to a Crazyflie and ramps the motors up/down and
+    the disconnects"""
 
-# positions should be a matrix which is a rolling buffer of last positions, with the value at 0 being the most recent position
-# This is for calculating the Derivative of the PID
-# Times is a matrix which follows the times of the data collection of the rolling buffers in seconds
+    def __init__(self, link_uri):
+        """ Initialize and run the example with the specified link_uri """
 
-def PIDControl(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, times):
-    
-    #Gains
-    Kpx=0
-    Kpy=0
-    Kpz=1.197
-    Kdx=0
-    Kdy=0
-    kdz=0.4104
+        self._mc = motioncapture.connect(mocap_system_type, {'hostname': host_name})
+        self.prev_time = 0
+        self.control = True
 
-    #Apply Negative FB
-    x_error=x_goal-x_pos
-    y_error=y_goal-y_pos
-    z_error=z_goal-z_pos
-    # print("x_error:", x_error)
-    # print("times:", times)
+        self._cf = Crazyflie(rw_cache='./cache')
 
-    #Calculate Derivatives
-    # print("grad(error)", np.gradient(x_error))
-    # print("grad(times)", np.gradient(times))
-    # print("grad(error)/grad(times)", np.gradient(x_error)/np.gradient(times))
-    dx=np.mean(np.gradient(x_error)/np.gradient(times))
-    dy=np.mean(np.gradient(y_error)/np.gradient(times))
-    dz=np.mean(np.gradient(z_error)/np.gradient(times))
-    # print("dx", dx)
+        self._cf.connected.add_callback(self._connected)
+        self._cf.disconnected.add_callback(self._disconnected)
+        self._cf.connection_failed.add_callback(self._connection_failed)
+        self._cf.connection_lost.add_callback(self._connection_lost)
 
-    #where pitch is theta (rotation about the y axis where x is pointing forwards on the aircraft)
-    #where roll is phi (rotationa about the x axis where x is pointing forwards on the aircraft)
+        self._cf.open_link(link_uri)
 
-    theta = Kpx*x_error[TimeSize-1] + Kdx*dx
-    phi = Kpy*y_error[TimeSize-1] + Kdy*dy
-    thrust = Kpz*z_error[TimeSize-1] + kdz*dz
+        print('Connecting to %s' % link_uri)
 
-    #setting Saturation
-    if theta > np.deg2rad( 10 ):
-        theta = np.deg2rad( 10 )
-    if phi > np.deg2rad( 10 ):
-        phi = np.deg2rad( 10 )
-    if thrust > 2.3346:
-        thrust = 2.23346
-    thrust=thrust*(65535/2.3346)
-    
-    return (theta, phi, thrust)
+    def _connected(self, link_uri):
+        """ This callback is called form the Crazyflie API when a Crazyflie
+        has been connected and the TOCs have been downloaded."""
 
+        # Start a separate thread to do the motor test.
+        # Do not hijack the calling thread!
+        self.input_thread = Thread(target=self._watch_for_key_press, daemon=True)
+        self.input_thread.start()
+        self.control_thread = Thread(target=self._control_loop, daemon=True)
+        self.control_thread.start()
 
+    def _connection_failed(self, link_uri, msg):
+        """Callback when connection initial connection fails (i.e no Crazyflie
+        at the specified address)"""
+        print('Connection to %s failed: %s' % (link_uri, msg))
 
-if __name__ == "__main__":
-    control=1
+    def _connection_lost(self, link_uri, msg):
+        """Callback when disconnected after a connection has been made (i.e
+        Crazyflie moves out of range)"""
+        print('Connection to %s lost: %s' % (link_uri, msg))
 
-    #These goals are in standard unts for mocap
-    x_goal=0
-    y_goal=0
-    z_goal=1
+    def _disconnected(self, link_uri):
+        """Callback when the Crazyflie is disconnected (called in all cases)"""
+        print('Disconnected from %s' % link_uri)
 
-    x_pos=np.zeros(TimeSize)
-    y_pos=np.zeros(TimeSize)
-    z_pos=np.zeros(TimeSize)
-    times=np.zeros(TimeSize)
+    # def _ramp_motors(self):
+    #     thrust_mult = 1
+    #     thrust_step = 500
+    #     thrust = 20000
+    #     pitch = 0
+    #     roll = 0
+    #     yawrate = 0
 
-    # queue size of 1 so that we always grab the most recent data
-    vicon_queue = Queue(maxsize=1)
+    #     # Unlock startup thrust protection
+    #     self._cf.commander.send_setpoint(0, 0, 0, 0)
 
-    mocap_wrapper = MocapWrapper(rigid_body_name, vicon_queue)
+    #     while thrust >= 20000:
+    #         self._cf.commander.send_setpoint(roll, pitch, yawrate, thrust)
+    #         time.sleep(0.1)
+    #         if thrust >= 25000:
+    #             thrust_mult = -1
+    #         thrust += thrust_step * thrust_mult
+    #     self._cf.commander.send_setpoint(0, 0, 0, 0)
+    #     # Make sure that the last packet leaves before the link is closed
+    #     # since the message queue is not flushed before closing
+    #     time.sleep(0.1)
+    #     self._cf.close_link()
 
-    while control == 1:
-        # print()
-        # print()
-        X_new, Y_new, Z_new, Yaw, new_time = getPositionData(vicon_queue)
-        # print("X_new:", X_new)
-        # print("Y_new:", Y_new)
-        # print("Z_new:", Z_new)
-        # print("Yaw:", Yaw)
-        # print("new_time:", new_time)
+    def _watch_for_key_press(self):
+        """ Non system dependent way to do a non-blocking read of keyboard inputs """
+        while True:
+            if keyboard.is_pressed("esc"):
+                self.control = False
+                # Read in the key that was pressed so it doesn't appear in the terminal when the program exits
+                break
+            time.sleep(0.1)
+
+    def _get_position_data(self):
+        """ Reads position data from the motion capture system and returns x,y,z, yaw, and a timestamp """
+        while True:
+            self._mc.waitForNextFrame()
+            for name, obj in self._mc.rigidBodies.items():
+                if name == rigid_body_name:
+                    timestamp = time.time()
+                    if timestamp != self.prev_time:
+                        # Position data is sent as [x, y, z]
+                        pos = obj.position
+                        # Rotation data is sent as a quaternion object with w,x,y,z values
+                        q_w = obj.rotation.w
+                        q_x = obj.rotation.x
+                        q_y = obj.rotation.y
+                        q_z = obj.rotation.z
+
+                        # Sometimes Vicon sends data packets that have x, y, and z as either extremely large values or all zero (they're floats so something like 1e-30)
+                        # Discard that packet and wait for the next one
+                        # This is a temporary solution until a more reliable way to detect those bad packets is found
+                        # while ((np.abs(pos[0]) < 1.0e-9 or np.abs(pos[0]) > 1.0e4) or (np.abs(pos[1]) < 1.0e-9 or np.abs(pos[1]) > 1.0e4) or (np.abs(pos[2]) < 1.0e-9 or np.abs(pos[2]) > 1.0e4)):
+                        if np.abs(pos[0]) > 0.000000001 and np.abs(pos[0]) < 10000 and np.abs(pos[1]) > 0.000000001 and np.abs(pos[1]) < 10000 and np.abs(pos[2]) > 0.000000001 and np.abs(pos[2]) < 10000:
+                            yaw = math.atan2(2*(q_w*q_z + q_x*q_y), 1 - 2*(q_y*q_y + q_z*q_z))
+                            self.prev_time = timestamp
+                            return pos[0], pos[1], pos[2], yaw, timestamp
+
+    def PID_control(self, x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
+        """ Takes in positional data and returns control parameters (roll, pitch, thrust) """
+        # Gains
+        Kpx=0.15
+        Kpy=0.15
+        Kpz=2.4
+        Kdx=0.038
+        Kdy=0.038
+        kdz=0.4104
+
+        # Apply Negative FB
+        x_error=x_goal-x_pos
+        y_error=y_goal-y_pos
+        z_error=z_goal-z_pos
+
+        cos_yaw = math.cos(Yaw)
+        sin_yaw = math.sin(Yaw)
         
-        #       PUT YAW IN RADIANS!! 
-
-        #IF mocapwrapper returns rotation matrix
-        # R = MocapWrapper.runRotation()
-        # Yaw=math.atan(R[0][1][0],R[0][0][0])
-
-        #IF mocapwrapper returns Yaw
-        # [Yaw,Pitch,Roll]=MocapWrapper.runRotation()
-
-        #   ROTATIONS
-        RelativeErrorRotation = np.array([[math.cos(Yaw), -math.sin(Yaw), 0], [math.sin(Yaw), math.cos(Yaw), 0], [0,0,1]])
-        
-        error_global=np.array([[X_new],[Y_new],[Z_new]])
-
-        error_relative=RelativeErrorRotation@error_global
-
-        X_new=error_relative[0]
-        Y_new=error_relative[1]
-        Z_new=error_relative[2]
-        
-        if ((X_new != x_pos[TimeSize-1]) and np.abs(X_new)<=10) or ((Y_new != y_pos[TimeSize-1]) and np.abs(Y_new)<=10) or ((Z_new != z_pos[TimeSize-1]) and np.abs(X_new)<=10):
-            for i in range(TimeSize-1):
-                x_pos[i]=x_pos[i+1]
-            x_pos[TimeSize-1]=X_new
+        for i in range(len(x_error)):
+            global_errors=np.array([[x_error[i]],[y_error[i]],[z_error[i]]])
+            RelativeErrorRotation = np.array([[cos_yaw, sin_yaw, 0], [-sin_yaw, cos_yaw, 0], [0,0,1]])
             
-            for i in range(TimeSize-1):
-                y_pos[i]=y_pos[i+1]
-            y_pos[TimeSize-1]=Y_new
+            Local_errors=RelativeErrorRotation@global_errors
 
-            for i in range(TimeSize-1):
-                z_pos[i]=z_pos[i+1]
-            z_pos[TimeSize-1]=Z_new
+            x_error[i] = Local_errors[0][0]
+            y_error[i] = Local_errors[1][0]
+            z_error[i] = Local_errors[2][0]
+        # print(x_error[-1], "\t", y_error[-1], "\t", z_error[-1], "\t", Yaw, "          ", end="\r")
 
-            for i in range(TimeSize-1):
-                times[i]=times[i+1]
-            times[TimeSize-1]=new_time
+        # Calculate Derivatives
+        dx=np.mean(np.gradient(x_error)/np.gradient(times))
+        dy=np.mean(np.gradient(y_error)/np.gradient(times))
+        dz=np.mean(np.gradient(z_error)/np.gradient(times))
 
-        theta, phi, thrust = PIDControl(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, times)
+        # pitch is theta (rotation about the y axis where x is pointing forwards on the aircraft)
+        # roll is phi (rotation about the x axis where x is pointing forwards on the aircraft)
+        theta = Kpx*x_error[-1] + Kdx*dx
+        phi = Kpy*y_error[-1] + Kdy*dy
+        thrust = Kpz*z_error[-1] + kdz*dz
 
-        #self._cf.commander.send_setpoint(theta, phi, 0, thrust)
+        theta = np.rad2deg(theta)
+        phi = np.rad2deg(phi)
+
+        # Setting saturation
+        if theta > 10:
+            theta = 10
+        if phi > 10:
+            phi = 10
+        if thrust > 2.3346:
+            thrust = 2.23346
+        elif thrust < 0:
+            thrust = 0
+        thrust = thrust*(50000/2.3346) + 10001
         
+        # Drone's z-axis points down, so flip the sign of the roll to compensate
+        return (theta, -phi, int(thrust))
+
+    def _control_loop(self):
+        """ The main loop of the controller code """
+        # These goals are in standard unts for mocap (should be in meters)
+        x_goal = 0
+        y_goal = 0
+        z_goal = 1.5
+
+        # Initialize position and time buffers
+        x_pos = np.zeros(TimeSize)
+        y_pos = np.zeros(TimeSize)
+        z_pos = np.zeros(TimeSize)
+        # Time buffers should be different so there are no divide by zero errors at startup
+        times = np.array([0.01, 0.02, 0.04, 0.05, 0.07])
+
+        # Unlock startup thrust protection
+        self._cf.commander.send_setpoint(0, 0, 0, 0)
+
+        while self.control:
+            X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data()
+            
+            # Not sure if we actually need this check
+            if ((X_new != x_pos[-1]) and np.abs(X_new)<=10) or ((Y_new != y_pos[-1]) and np.abs(Y_new)<=10) or ((Z_new != z_pos[-1]) and np.abs(X_new)<=10):
+                for i in range(TimeSize-1):
+                    x_pos[i]=x_pos[i+1]
+                x_pos[-1]=X_new
+                
+                for i in range(TimeSize-1):
+                    y_pos[i]=y_pos[i+1]
+                y_pos[-1]=Y_new
+
+                for i in range(TimeSize-1):
+                    z_pos[i]=z_pos[i+1]
+                z_pos[-1]=Z_new
+
+                for i in range(TimeSize-1):
+                    times[i]=times[i+1]
+                times[-1]=new_time
+
+            pitch, roll, thrust = self.PID_control(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times)
+            
+            print(thrust, "    \t", roll, "    \t", pitch, "    \t", end="\r")
+            self._cf.commander.send_setpoint(roll, pitch, 0, thrust)
+
+        # This is where we would put any code to be run before the program ends
+        print("\nKill button pressed, shutting down")
+        self._cf.commander.send_setpoint(0, 0, 0, 0)
+        self._cf.close_link()
 
 
+if __name__ == '__main__':
+    # Initialize the low-level drivers
+    cflib.crtp.init_drivers()
 
-    mocap_wrapper.close()
+    controller = DroneController(uri)
 
-    
