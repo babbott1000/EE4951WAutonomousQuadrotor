@@ -38,7 +38,7 @@ class DroneController:
 
     def __init__(self, link_uri):
         """ Initialize and run the example with the specified link_uri """
-
+        self.ZeroTime = time.time()
         self._mc = motioncapture.connect(mocap_system_type, {'hostname': host_name})
         self.prev_time = 0
         self.control = True
@@ -79,28 +79,6 @@ class DroneController:
         """Callback when the Crazyflie is disconnected (called in all cases)"""
         print('Disconnected from %s' % link_uri)
 
-    # def _ramp_motors(self):
-    #     thrust_mult = 1
-    #     thrust_step = 500
-    #     thrust = 20000
-    #     pitch = 0
-    #     roll = 0
-    #     yawrate = 0
-
-    #     # Unlock startup thrust protection
-    #     self._cf.commander.send_setpoint(0, 0, 0, 0)
-
-    #     while thrust >= 20000:
-    #         self._cf.commander.send_setpoint(roll, pitch, yawrate, thrust)
-    #         time.sleep(0.1)
-    #         if thrust >= 25000:
-    #             thrust_mult = -1
-    #         thrust += thrust_step * thrust_mult
-    #     self._cf.commander.send_setpoint(0, 0, 0, 0)
-    #     # Make sure that the last packet leaves before the link is closed
-    #     # since the message queue is not flushed before closing
-    #     time.sleep(0.1)
-    #     self._cf.close_link()
 
     def _watch_for_key_press(self):
         """ Non system dependent way to do a non-blocking read of keyboard inputs """
@@ -139,11 +117,11 @@ class DroneController:
     def PID_control(self, x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
         """ Takes in positional data and returns control parameters (roll, pitch, thrust) """
         # Gains
-        Kpx=0.15
-        Kpy=0.15
+        Kpx=1.5291
+        Kpy=Kpx
         Kpz=2.4
-        Kdx=0.038
-        Kdy=0.038
+        Kdx=0.8155
+        Kdy=Kdx
         kdz=0.4104
 
         # Apply Negative FB
@@ -182,8 +160,14 @@ class DroneController:
         # Setting saturation
         if theta > 10:
             theta = 10
+        elif theta < -10:
+            theta = -10
+
         if phi > 10:
             phi = 10
+        elif phi < -10:
+            phi = -10
+
         if thrust > 2.3346:
             thrust = 2.23346
         elif thrust < 0:
@@ -196,9 +180,13 @@ class DroneController:
     def _control_loop(self):
         """ The main loop of the controller code """
         # These goals are in standard unts for mocap (should be in meters)
+        RunTime = time.time() - self.ZeroTime
+
+        # Initial goal states
         x_goal = 0
         y_goal = 0
-        z_goal = 1.5
+        z_goal = 0
+
 
         # Initialize position and time buffers
         x_pos = np.zeros(TimeSize)
@@ -211,6 +199,36 @@ class DroneController:
         self._cf.commander.send_setpoint(0, 0, 0, 0)
 
         while self.control:
+            
+            RunTime = time.time() - self.ZeroTime
+
+            # Set goal positions as a function of time
+            if RunTime < 5:
+                x_goal = 0
+                y_goal = 0
+                z_goal = 1.5
+
+            elif RunTime<10 and RunTime >= 5:
+                x_goal = 1
+                y_goal = 0
+                z_goal = 1.5
+
+            elif RunTime < 20 and RunTime >= 10:
+                x_goal = np.cos(2*np.pi*0.1 * RunTime)
+                y_goal = np.sin(2*np.pi*0.1 * RunTime)
+                z_goal = 1.5
+
+            elif RunTime < 25 and RunTime >= 20:
+                x_goal = 1
+                y_goal = 0
+                z_goal = 1.5
+                
+
+            else:
+                x_goal = 0
+                y_goal = 0
+                z_goal = 1.5
+
             X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data()
             
             # Not sure if we actually need this check
@@ -233,7 +251,6 @@ class DroneController:
 
             pitch, roll, thrust = self.PID_control(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times)
             
-            print(thrust, "    \t", roll, "    \t", pitch, "    \t", end="\r")
             self._cf.commander.send_setpoint(roll, pitch, 0, thrust)
 
         # This is where we would put any code to be run before the program ends
