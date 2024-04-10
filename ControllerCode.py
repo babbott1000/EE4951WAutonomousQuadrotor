@@ -24,7 +24,7 @@ host_name = '128.101.167.111'
 mocap_system_type = 'vicon'
 
 # The name of the rigid body that represents the Crazyflie (VICON object name)
-rigid_body_name = 'drone2'
+drone_object_name = 'drone2'
 
 
 
@@ -89,7 +89,7 @@ class DroneController:
                 break
             time.sleep(0.1)
 
-    def _get_position_data(self):
+    def _get_position_data(self, rigid_body_name):
         """ Reads position data from the motion capture system and returns x,y,z, yaw, and a timestamp """
         while True:
             self._mc.waitForNextFrame()
@@ -158,15 +158,15 @@ class DroneController:
         phi = np.rad2deg(phi)
 
         # Setting saturation
-        if theta > 10:
-            theta = 10
-        elif theta < -10:
-            theta = -10
+        if theta > 15:
+            theta = 15
+        elif theta < -15:
+            theta = -15
 
-        if phi > 10:
-            phi = 10
-        elif phi < -10:
-            phi = -10
+        if phi > 15:
+            phi = 15
+        elif phi < -15:
+            phi = -15
 
         if thrust > 2.3346:
             thrust = 2.23346
@@ -229,7 +229,7 @@ class DroneController:
                 y_goal = 0
                 z_goal = 1.5
 
-            X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data()
+            X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data(drone_object_name)
             
             # Not sure if we actually need this check
             if ((X_new != x_pos[-1]) and np.abs(X_new)<=10) or ((Y_new != y_pos[-1]) and np.abs(Y_new)<=10) or ((Z_new != z_pos[-1]) and np.abs(X_new)<=10):

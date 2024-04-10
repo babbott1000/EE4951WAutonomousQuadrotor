@@ -159,15 +159,15 @@ class DroneController:
         phi = np.rad2deg(phi)
 
         # Setting saturation
-        if theta > 10:
-            theta = 10
-        elif theta < -10:
-            theta = -10
+        if theta > 15:
+            theta = 15
+        elif theta < -15:
+            theta = -15
 
-        if phi > 10:
-            phi = 10
-        elif phi < -10:
-            phi = -10
+        if phi > 15:
+            phi = 15
+        elif phi < -15:
+            phi = -15
 
         if thrust > 2.3346:
             thrust = 2.23346
