@@ -223,11 +223,13 @@ class DroneController:
                 y_goal = 0
                 z_goal = 1.5
                 
-
             else:
                 x_goal = 0
                 y_goal = 0
-                z_goal = 1.5
+                z_goal = 1.5 - 0.2*(RunTime - 25)
+                if(z_goal < 0):
+                    z_goal = 0
+                    self.control = False
 
             X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data(drone_object_name)
             
