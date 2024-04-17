@@ -208,7 +208,7 @@ class DroneController:
                 x_goal = 0
                 y_goal = 0
                 z_goal = 1.5
-            elif RunTime < 40:
+            elif RunTime < 30:
                 # Infinity shape trajectory
                 x_goal = np.sin(0.2 * np.pi * RunTime)  # Adjust amplitude and period as needed
                 y_goal = np.sin(0.4 * np.pi * RunTime)  # Adjust amplitude, period, and scale as needed
@@ -217,7 +217,7 @@ class DroneController:
                 # Landing phase
                 x_goal = 0
                 y_goal = 0
-                z_goal = 1.5 - 0.2*(RunTime - 40)
+                z_goal = 1.5 - 0.2*(RunTime - 30)
                 if(z_goal < 0):
                     z_goal = 0
                     self.control = False
