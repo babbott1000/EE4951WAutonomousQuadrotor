@@ -1,3 +1,14 @@
+"""
+This code is based off of various examples from the crazyflie-lib-python repository https://github.com/bitcraze/crazyflie-lib-python
+
+Start with the drone on and the crazyradio dongle plugged in to the computer running the program.
+The host name variable below is the ip of the computer running the Vicon motion capture software.
+You can connect to the Vicon computer over ethernet or wifi (though ethernet will obviously be faster).
+
+At any point while the program is running, you can press Esc to stop the drone's motors and kill the
+program. The keypress thread only polls every.
+"""
+
 import numpy as np
 import math
 import time
@@ -87,14 +98,18 @@ class DroneController:
                 self.control = False
                 # Read in the key that was pressed so it doesn't appear in the terminal when the program exits
                 break
+            # Sleep to avoid taking processor time away from the controller thread
             time.sleep(0.1)
 
     def _get_position_data(self, rigid_body_name):
         """ Reads position data from the motion capture system and returns x,y,z, yaw, and a timestamp """
+        # This implementation WILL cause the program to hang here if the drone moves out of range of the cameras
         while True:
             self._mc.waitForNextFrame()
             for name, obj in self._mc.rigidBodies.items():
                 if name == rigid_body_name:
+                    # Get a timestamp to go with the frame
+                    # Vicon does not send a timestamp with the frame, so this is the next best way
                     timestamp = time.time()
                     if timestamp != self.prev_time:
                         # Position data is sent as [x, y, z]
