@@ -157,14 +157,15 @@ class DroneController:
                 # Discard that packet and wait for the next one
                 # This is a temporary solution until a more reliable way to detect those bad packets is found
                 # while ((np.abs(pos[0]) < 1.0e-9 or np.abs(pos[0]) > 1.0e4) or (np.abs(pos[1]) < 1.0e-9 or np.abs(pos[1]) > 1.0e4) or (np.abs(pos[2]) < 1.0e-9 or np.abs(pos[2]) > 1.0e4)):
-                if np.abs(pos[0]) > 0.000000001 and np.abs(pos[0]) < 10000 and np.abs(
-                        pos[1]) > 0.000000001 and np.abs(pos[1]) < 10000 and np.abs(
-                        pos[2]) > 0.000000001 and np.abs(pos[2]) < 10000:
+                if np.abs(pos[0]) < 0.000000001 or np.abs(pos[0]) > 10000 or np.abs(
+                        pos[1]) < 0.000000001 or np.abs(pos[1]) > 10000 or np.abs(
+                        pos[2]) < 0.000000001 or np.abs(pos[2]) > 10000:
                     continue
 
                 yaw = math.atan2(2 * (q_w * q_z + q_x * q_y), 1 - 2 * (q_y * q_y + q_z * q_z))
                 timestamp = time.time()
                 self.latest_positions[name] = (pos[0], pos[1], pos[2], yaw, timestamp)
+                time.sleep(0.02)
 
     def _get_position_data(self, name):
         if name in self.latest_positions:
