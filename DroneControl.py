@@ -34,7 +34,6 @@ class DummyCommander:
         self.name = name
 
     def send_setpoint(self, roll, pitch, yawrate, thrust):
-        print(f"Setting (name: {self.name}) roll {roll}, pitch {pitch}, yawrate {yawrate}, thrust {thrust}")
         pass
 
 class DummyCallbackManager:
@@ -217,6 +216,7 @@ class DroneController:
                 x_goal, y_goal, z_goal = drone.goal_func(RunTime, self)
 
                 X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data(drone.name)
+                # print(self._get_position_data(drone.name))
 
                 # Not sure if we actually need this check
                 if ((X_new != x_pos[-1]) and np.abs(X_new) <= 10) or ((Y_new != y_pos[-1]) and np.abs(Y_new) <= 10) or (
@@ -239,6 +239,7 @@ class DroneController:
 
                 pitch, roll, thrust = drone.control_func(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times)
 
+                print(f"Setting (name: {drone.name}) roll {roll}, pitch {pitch}, 0, thrust {thrust}")
                 drone._cf.commander.send_setpoint(roll, pitch, 0, thrust)
 
         # This is where we would put any code to be run before the program ends
