@@ -28,6 +28,35 @@ ground_object_name = 'Drone2'
 
 logging.basicConfig(level=logging.ERROR)
 
+class DummyCommander:
+    def __init__(self, name):
+        self.name = name
+
+    def send_setpoint(self, roll, pitch, yawrate, thrust):
+        print(f"Setting (name: {self.name}) roll {roll}, pitch {pitch}, yawrate {yawrate}, thrust {thrust}")
+        pass
+
+class DummyCallbackManager:
+    def __init__(self, name):
+        self.name = name
+
+    def add_callback(self, _):
+        print(f"Adding callback to {self.name}")
+
+class DummyDrone:
+    def __init__(self, name):
+        self.name = name
+        self.commander = DummyCommander(name)
+        self.connected = DummyCallbackManager("connected")
+        self.disconnected = DummyCallbackManager("disconnected")
+        self.connection_failed = DummyCallbackManager("connection_failed")
+        self.connection_lost = DummyCallbackManager("connection_lost")
+    
+    def open_link(self, uri):
+        print(f"Opening link to {uri}")
+
+    def close_link(self):
+        print(f"Closing link")
 
 class Drone:
     def __init__(self, link_uri, name, control_func, goal_func):
