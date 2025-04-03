@@ -1,7 +1,8 @@
 import numpy as np
 import math
 import time
-import keyboard
+import signal
+from pynput import keyboard
 
 import logging
 import time
@@ -78,9 +79,11 @@ class DroneController:
         self.drones = {}
         self.latest_positions = {}
         self.control = False
+        self.position_thread = Thread(target=self._read_position_data, daemon=True)
 
     def add_drone(self, drone):
         cache_dir = "./%scache" % drone.name
+        # drone._cf = DummyDrone(drone.name) 
         drone._cf = Crazyflie(rw_cache=cache_dir)
 
         drone._cf.connected.add_callback(self._connected)
@@ -90,11 +93,30 @@ class DroneController:
 
         self.drones[drone.link_uri] = drone
 
+    def cleanup(self):
+        self.control = False
+        self.key_listener.stop()
+
+    def sig_handler(self, sig, frame):
+        self.cleanup()
+
+    def on_press(self, key):
+        if key == keyboard.Key.esc:
+            self.cleanup()
+
     def connect_drones(self):
         self.control = True
-        for drone in self.drones.values():
-            drone._cf.open_link(link_uri)
-            print('Connecting to %s' % link_uri)
+        self.position_thread.start()
+        self.key_listener = keyboard.Listener(on_press=self.on_press)
+        self.key_listener.start()
+        signal.signal(signal.SIGINT, self.sig_handler)
+        signal.signal(signal.SIGTERM, self.sig_handler)
+
+        for uri, drone in self.drones.items():
+            drone._cf.open_link(uri)
+            print('Connecting to %s' % uri)
+
+        self._control_loop()
 
     def _connected(self, link_uri):
         """ This callback is called form the Crazyflie API when a Crazyflie
@@ -102,12 +124,7 @@ class DroneController:
 
         # Start a separate thread to do the motor test.
         # Do not hijack the calling thread!
-        self.input_thread = Thread(target=self._watch_for_key_press, daemon=True)
-        self.input_thread.start()
-        self.position_thread = Thread(target=self._read_position_data, daemon=True)
-        self.position_thread.start()
-        self.control_thread = Thread(target=drone.control_loop, daemon=True)
-        self.control_thread.start()
+        print('Connected to %s successfully' % (link_uri))
 
     def _connection_failed(self, link_uri, msg):
         """Callback when connection initial connection fails (i.e no Crazyflie
@@ -122,15 +139,6 @@ class DroneController:
     def _disconnected(self, link_uri):
         """Callback when the Crazyflie is disconnected (called in all cases)"""
         print('Disconnected from %s' % link_uri)
-
-    def _watch_for_key_press(self):
-        """ Non system dependent way to do a non-blocking read of keyboard inputs """
-        while True:
-            if keyboard.is_pressed("esc"):
-                self.control = False
-                # Read in the key that was pressed so it doesn't appear in the terminal when the program exits
-                break
-            time.sleep(0.1)
 
     def _read_position_data(self):
         """ Reads position data from the motion capture system and returns x,y,z, yaw, and a timestamp """
