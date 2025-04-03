@@ -189,7 +189,7 @@ class DroneController:
         all_z_pos = {}
         all_times = {}
 
-        for drone in self.drones:
+        for drone in self.drones.values():
             all_x_pos[drone.name] = np.zeros(TimeSize)
             all_y_pos[drone.name] = np.zeros(TimeSize)
             all_z_pos[drone.name] = np.zeros(TimeSize)
@@ -202,7 +202,7 @@ class DroneController:
 
         while self.control:
             RunTime = time.time() - self.ZeroTime
-            for drone in self.drones:
+            for drone in self.drones.values():
                 x_pos = all_x_pos[drone.name]
                 y_pos = all_y_pos[drone.name]
                 z_pos = all_z_pos[drone.name]
@@ -237,7 +237,7 @@ class DroneController:
 
         # This is where we would put any code to be run before the program ends
         print("\nKill button pressed, shutting down")
-        for drone in self.drones:
+        for drone in self.drones.values():
             drone._cf.commander.send_setpoint(0, 0, 0, 0)
             drone._cf.close_link()
 
@@ -334,9 +334,9 @@ if __name__ == '__main__':
 
     drone1_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7')
     # drone2_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E8')
-    drone1 = Drone(drone1_uri, 'Drone1', drone_PID, dron1_goal)
+    drone1 = Drone(drone1_uri, 'Drone1', drone_PID, drone1_goal)
     # drone2 = Drone(drone2_uri, 'Drone2', drone_PID)
-    controller = DroneController(uri)
+    controller = DroneController(drone1_uri)
     controller.add_drone(drone1)
     # controller.add_drone(drone2)
     controller.connect_drones()
