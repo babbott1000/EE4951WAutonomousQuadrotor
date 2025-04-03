@@ -72,7 +72,7 @@ class DroneController:
     """Example that connects to a Crazyflie and ramps the motors up/down and
     the disconnects"""
 
-    def __init__(self, link_uri):
+    def __init__(self):
         """ Initialize and run the example with the specified link_uri """
         self._mc = motioncapture.connect(mocap_system_type, {'hostname': host_name})
         self.drones = {}
@@ -340,10 +340,10 @@ if __name__ == '__main__':
     cflib.crtp.init_drivers()
 
     drone1_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7')
-    # drone2_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E8')
+    drone2_uri = uri_helper.uri_from_env(default='radio://0/90/2M/E7E7E7E7E8')
     drone1 = Drone(drone1_uri, 'Drone1', drone_PID, drone1_goal)
-    # drone2 = Drone(drone2_uri, 'Drone2', drone_PID)
-    controller = DroneController(drone1_uri)
+    drone2 = Drone(drone2_uri, 'Drone2', drone_PID, drone2_goal)
+    controller = DroneController()
     controller.add_drone(drone1)
-    # controller.add_drone(drone2)
+    controller.add_drone(drone2)
     controller.connect_drones()
