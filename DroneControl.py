@@ -195,7 +195,13 @@ class DroneController:
             all_z_pos[drone.name] = np.zeros(TimeSize)
 
             # Time buffers should be different so there are no divide by zero errors at startup
-            all_times[drone.name] = np.array([0.01, 0.02, 0.04, 0.05, 0.07])
+            all_times[drone.name] = np.array([
+                self.ZeroTime - 0.07,
+                self.ZeroTime - 0.05,
+                self.ZeroTime - 0.04,
+                self.ZeroTime - 0.02,
+                self.ZeroTime - 0.01
+            ])
 
             # Unlock startup thrust protection
             drone._cf.commander.send_setpoint(0, 0, 0, 0)
