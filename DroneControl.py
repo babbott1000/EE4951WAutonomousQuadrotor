@@ -252,12 +252,12 @@ class DroneController:
 def drone_PID(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
     """ Takes in positional data and returns control parameters (roll, pitch, thrust) """
     # Gains
-    Kpx = 1.5291
+    Kpx = 1.2 # 1.3291
     Kpy = Kpx
-    Kpz = 2.4
-    Kdx = 0.8155
+    Kpz = 80000 * 0.8
+    Kdx = 1.2 # 0.8155
     Kdy = Kdx
-    kdz = 0.4104
+    kdz = 80000 * 0.125 # 0.4104
 
     # Kpx = 1.2
     # Kpy = Kpx
@@ -312,14 +312,15 @@ def drone_PID(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
     elif phi < -15:
         phi = -15
 
-    if thrust > 2.3346:
-        thrust = 2.23346
+    thrust = int(thrust) + 45000
+    if thrust > 0xffff:
+        thrust = 0xffff
     elif thrust < 0:
         thrust = 0
-    thrust = thrust * (50000 / 2.3346) + 10001
 
     # Drone's z-axis points down, so flip the sign of the roll to compensate
-    return (theta, -phi, int(thrust))
+    # print(thrust)
+    return (theta, -phi, thrust)
 
 
 def drone1_goal(run_time, controller):
