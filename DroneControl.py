@@ -324,13 +324,24 @@ def drone_PID(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
 
 def drone1_goal(run_time, controller):
     # Set goal positions as a function of time
-    if run_time < 3:
+    if run_time < 3 or run_time > 10:
         x_goal = 0
         y_goal = 0
-        z_goal = 1.3
+        z_goal = 0.3
     else:
         x_goal, y_goal, z_box, _, _ = controller._get_position_data(ground_object_name)
-        z_goal = z_box + 1.3
+        z_goal = z_box + 1.5
+
+    return x_goal, y_goal, z_goal
+
+def drone2_goal(run_time, controller):
+    # Set goal positions as a function of time
+    x_goal = 1.0
+    y_goal = 0
+    if run_time > 10:
+        z_goal = 13 / 3 - run_time / 3 # 2 * (run_time * (run_time - 200)) / -100 # 1.0
+    else:
+        z_goal = 0.3
 
     return x_goal, y_goal, z_goal
 
