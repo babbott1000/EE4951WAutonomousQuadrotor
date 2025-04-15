@@ -59,14 +59,51 @@ class DummyDrone:
         print(f"Closing link")
 
 class Drone:
-    def __init__(self, link_uri, name, control_func, goal_func):
+    def __init__(self, link_uri, name, control_loop, goal_func):
         self.link_uri = link_uri
         self.name = name
-        self.control_func = control_func
-        # control_func(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times): -> (theta, -phi, int(thrust))
+        self.control_loop = control_loop
         self.goal_func = goal_func
         # goal_func(current_time, drone_positions): -> x_goal, y_goal, z_goal
 
+class ControlLoop:
+    def get(current_pos, target_pos, yaw, dt):
+        pass
+
+class PIDControlLoop(ControlLoop):
+    def __init__(self, name, Kp_xy, Kp_z, Ki_xy, Ki_z, Kd_xy, Kd_z):
+        self.name = name
+        self.Kp_xy = Kp_xy
+        self.Kp_z = Kp_z
+        self.Ki_xy = Ki_xy
+        self.Ki_z = Ki_z
+        self.Kd_xy = Kd_xy
+        self.Kd_z = Kd_z
+        self.integral_error = 0
+        self.prev_error = 0
+
+    def get(self, current_pos, target_pos, yaw, dt):
+        error = target_pos - current_pos
+        error[np.abs(error) < 0.05] = 0.0
+        self.integral_error += error * dt
+        d_error = (error - self.prev_error) / dt if dt > 0 else np.array([0.0, 0.0, 0.0])
+        self.prev_error = error.copy()
+
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        local_ctrl_x = cy * error[0] + sy * error[1]
+        local_ctrl_y = -sy * error[0] + cy * error[1]
+
+        pitch = self.Kp_xy * local_ctrl_x + self.Kd_xy * d_error[0]
+        roll = - (self.Kp_xy * local_ctrl_y + self.Kd_xy * d_error[1])
+        thrust = self.Kp_z * error[2] + self.Kd_z * d_error[2]
+
+        pitch_deg = float(np.clip(np.rad2deg(pitch), -15, 15))
+        roll_deg = float(np.clip(np.rad2deg(roll), -15, 15))
+        thrust_cmd = 35000 + thrust * (50000 / 2.3346)
+        thrust_cmd = int(np.clip(thrust_cmd, 30000, 60000))
+
+        print(f"[{self.name}] Error: {error}, Pitch: {pitch_deg:.2f}, Roll: {roll_deg:.2f}, Thrust: {thrust_cmd}")
+        return pitch_deg, roll_deg, thrust_cmd
 
 class DroneController:
     """Example that connects to a Crazyflie and ramps the motors up/down and
@@ -164,7 +201,7 @@ class DroneController:
                 yaw = math.atan2(2 * (q_w * q_z + q_x * q_y), 1 - 2 * (q_y * q_y + q_z * q_z))
                 timestamp = time.time()
                 self.latest_positions[name] = (pos[0], pos[1], pos[2], yaw, timestamp)
-                time.sleep(0.02)
+                time.sleep(0.02) # FIXME: Lower this?
 
     def _get_position_data(self, name):
         if name in self.latest_positions:
@@ -175,71 +212,31 @@ class DroneController:
     def _control_loop(self):
         """ The main loop of the controller code """
         # These goals are in standard unts for mocap (should be in meters)
-        self.ZeroTime = time.time()
+        zero_time = time.time()
+        prev_time = 0
 
         # Initial goal states
         x_goal = 0
         y_goal = 0
         z_goal = 0
 
-        # Initialize position and time buffers
-        all_x_pos = {}
-        all_y_pos = {}
-        all_z_pos = {}
-        all_times = {}
-
         for drone in self.drones.values():
-            all_x_pos[drone.name] = np.zeros(TimeSize)
-            all_y_pos[drone.name] = np.zeros(TimeSize)
-            all_z_pos[drone.name] = np.zeros(TimeSize)
-
-            # Time buffers should be different so there are no divide by zero errors at startup
-            all_times[drone.name] = np.array([
-                self.ZeroTime - 0.07,
-                self.ZeroTime - 0.05,
-                self.ZeroTime - 0.04,
-                self.ZeroTime - 0.02,
-                self.ZeroTime - 0.01
-            ])
-
             # Unlock startup thrust protection
             drone._cf.commander.send_setpoint(0, 0, 0, 0)
 
         while self.control:
-            RunTime = time.time() - self.ZeroTime
+            run_time = time.time() - zero_time
+            dt = run_time - prev_time
+            prev_time = run_time
             for drone in self.drones.values():
-                x_pos = all_x_pos[drone.name]
-                y_pos = all_y_pos[drone.name]
-                z_pos = all_z_pos[drone.name]
-                times = all_times[drone.name]
-
-                x_goal, y_goal, z_goal = drone.goal_func(RunTime, self)
+                x_goal, y_goal, z_goal = drone.goal_func(run_time, self)
 
                 X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data(drone.name)
                 # print(self._get_position_data(drone.name))
 
-                # Not sure if we actually need this check
-                if ((X_new != x_pos[-1]) and np.abs(X_new) <= 10) or ((Y_new != y_pos[-1]) and np.abs(Y_new) <= 10) or (
-                        (Z_new != z_pos[-1]) and np.abs(X_new) <= 10) and (new_time != times[-1]):
-                    for i in range(TimeSize - 1):
-                        x_pos[i] = x_pos[i + 1]
-                    x_pos[-1] = X_new
+                pitch, roll, thrust = drone.control_loop.get(np.array((X_new, Y_new, Z_new)), np.array((x_goal, y_goal, z_goal)), Yaw, dt)
 
-                    for i in range(TimeSize - 1):
-                        y_pos[i] = y_pos[i + 1]
-                    y_pos[-1] = Y_new
-
-                    for i in range(TimeSize - 1):
-                        z_pos[i] = z_pos[i + 1]
-                    z_pos[-1] = Z_new
-
-                    for i in range(TimeSize - 1):
-                        times[i] = times[i + 1]
-                    times[-1] = new_time
-
-                pitch, roll, thrust = drone.control_func(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times)
-
-                print(f"Setting (name: {drone.name}) roll {roll}, pitch {pitch}, 0, thrust {thrust}")
+                # print(f"Setting (name: {drone.name}) roll {roll}, pitch {pitch}, 0, thrust {thrust}")
                 drone._cf.commander.send_setpoint(roll, pitch, 0, thrust)
 
         # This is where we would put any code to be run before the program ends
@@ -249,89 +246,15 @@ class DroneController:
             drone._cf.close_link()
 
 
-def drone_PID(x_pos, y_pos, z_pos, x_goal, y_goal, z_goal, Yaw, times):
-    """ Takes in positional data and returns control parameters (roll, pitch, thrust) """
-    # Gains
-    Kpx = 1.2 # 1.3291
-    Kpy = Kpx
-    Kpz = 80000 * 0.8
-    Kdx = 1.2 # 0.8155
-    Kdy = Kdx
-    kdz = 80000 * 0.125 # 0.4104
-
-    # Kpx = 1.2
-    # Kpy = Kpx
-    # Kdx = 1.2
-    # Kdy = Kdx
-    #
-    # # Gains for altitude (z)
-    # Kpz = 1.0   # Lowered to reduce overshoot
-    # kdz = 1.0   # Increased for more damping
-
-    # Apply Negative FB
-    x_error = x_goal - x_pos
-    y_error = y_goal - y_pos
-    z_error = z_goal - z_pos
-
-    cos_yaw = math.cos(Yaw)
-    sin_yaw = math.sin(Yaw)
-
-    for i in range(len(x_error)):
-        global_errors = np.array([[x_error[i]], [y_error[i]], [z_error[i]]])
-        RelativeErrorRotation = np.array([[cos_yaw, sin_yaw, 0], [-sin_yaw, cos_yaw, 0], [0, 0, 1]])
-
-        Local_errors = RelativeErrorRotation @ global_errors #put errors in term of drone
-
-        x_error[i] = Local_errors[0][0]
-        y_error[i] = Local_errors[1][0]
-        z_error[i] = Local_errors[2][0]
-    # print(x_error[-1], "\t", y_error[-1], "\t", z_error[-1], "\t", Yaw, "          ", end="\r")
-
-    # Calculate Derivatives
-    dx = np.mean(np.gradient(x_error) / np.gradient(times))
-    dy = np.mean(np.gradient(y_error) / np.gradient(times))
-    dz = np.mean(np.gradient(z_error) / np.gradient(times))
-
-    # pitch is theta (rotation about the y axis where x is pointing forwards on the aircraft)
-    # roll is phi (rotation about the x axis where x is pointing forwards on the aircraft)
-    theta = Kpx * x_error[-1] + Kdx * dx
-    phi = Kpy * y_error[-1] + Kdy * dy
-    thrust = Kpz * z_error[-1] + kdz * dz
-
-    theta = np.rad2deg(theta)
-    phi = np.rad2deg(phi)
-
-    # Setting saturation
-    if theta > 15:
-        theta = 15
-    elif theta < -15:
-        theta = -15
-
-    if phi > 15:
-        phi = 15
-    elif phi < -15:
-        phi = -15
-
-    thrust = int(thrust) + 45000
-    if thrust > 0xffff:
-        thrust = 0xffff
-    elif thrust < 0:
-        thrust = 0
-
-    # Drone's z-axis points down, so flip the sign of the roll to compensate
-    # print(thrust)
-    return (theta, -phi, thrust)
-
-
 def drone1_goal(run_time, controller):
     # Set goal positions as a function of time
     if run_time < 3 or run_time > 10:
         x_goal = 0
         y_goal = 0
-        z_goal = 0.3
+        z_goal = 1.0
     else:
         x_goal, y_goal, z_box, _, _ = controller._get_position_data(ground_object_name)
-        z_goal = z_box + 1.5
+        z_goal = z_box + 0.5
 
     return x_goal, y_goal, z_goal
 
@@ -342,7 +265,7 @@ def drone2_goal(run_time, controller):
     if run_time > 10:
         z_goal = 13 / 3 - run_time / 3 # 2 * (run_time * (run_time - 200)) / -100 # 1.0
     else:
-        z_goal = 0.3
+        z_goal = 1.0
 
     return x_goal, y_goal, z_goal
 
@@ -351,11 +274,13 @@ if __name__ == '__main__':
     # Initialize the low-level drivers
     cflib.crtp.init_drivers()
 
-    drone1_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7')
+    drone1_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7') # radio://USB_ID/CHANNEL/DATA_RATE/ADDRESS
     drone2_uri = uri_helper.uri_from_env(default='radio://0/90/2M/E7E7E7E7E8')
-    drone1 = Drone(drone1_uri, 'Drone1', drone_PID, drone1_goal)
-    drone2 = Drone(drone2_uri, 'Drone2', drone_PID, drone2_goal)
+    drone1_pid = PIDControlLoop('Drone1', 1.5, 2.0, 0.0, 0.0, 1.0, 0.8)
+    drone2_pid = PIDControlLoop('Drone1', 1.0, 2.4, 0.0, 0.0, 1.0, 0.8)
+    # drone1 = Drone(drone1_uri, 'Drone1', drone1_pid, drone1_goal)
+    drone2 = Drone(drone2_uri, 'Drone2', drone2_pid, drone2_goal)
     controller = DroneController()
-    controller.add_drone(drone1)
+    # controller.add_drone(drone1)
     controller.add_drone(drone2)
     controller.connect_drones()
