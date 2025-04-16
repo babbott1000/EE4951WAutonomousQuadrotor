@@ -21,7 +21,13 @@
 | Julian Klemann    | klema038@umn.edu      |
 | Ben Abbott        | abbot327@umn.edu      |
 
-
-Requires [crazyflie-lib-python](https://github.com/bitcraze/crazyflie-lib-python) and [libmotioncapture](https://github.com/IMRCLab/libmotioncapture). Instructions for installing each package can be found on their respective github pages in the readme. See the documentation folder for proposed Lab manuals and more information.
+The only supported versions of Python are 3.11.X.
+Installation instructions:
+- Using a supported python version: Run `python -m venv .venv` at the root of this repository. On some windows versions, this may be achieved by running `py -3.11 -m venv .venv`.
+- Activate the virtual environment by sourcing the appropriate script in `.venv/bin` on POSIX systems, or running the appropriate script in `.venv\Scripts` on Windows. See [python documentation](https://docs.python.org/3/library/venv.html) of virtual environments for more details
+- Run `pip install -r requirements.txt` to install python dependencies.
+- Run any script using `python <script>` while the virtual environment is activated.
+- You can deactivate the virtual environment early by running `deactivate` at any time.
+- On subsequent sessions, remember to reactivate your virtual environment before running scripts.
 
 Our shared folder in Google Drive can be found [here](https://drive.google.com/drive/u/0/folders/1BkDMDv6y58tHEz6p9y0mAqqVNIxwarCQ). (Requires a UMN google account)
