@@ -1,4 +1,6 @@
+from typing import Callable
 import numpy as np
+import numpy.typing as npt
 import math
 import time
 import signal
@@ -30,7 +32,7 @@ ground_object_name = 'Drone2'
 logging.basicConfig(level=logging.ERROR)
 
 class DroneCommanderStub:
-    """A stub for a CrazyFlie commander"""
+    """A stub for a CrazyFlie commander."""
     def __init__(self, name):
         self.name = name
 
@@ -38,7 +40,7 @@ class DroneCommanderStub:
         pass
 
 class DroneCallbackManagerStub:
-    """A stub for callbacks in a Drone"""
+    """A stub for callbacks in a Drone."""
     def __init__(self, name):
         self.name = name
 
@@ -46,7 +48,7 @@ class DroneCallbackManagerStub:
         print(f"Adding callback to {self.name}")
 
 class DroneStub:
-    """A stub a Drone"""
+    """A stub a Drone."""
     def __init__(self, name):
         self.name = name
         self.commander = DroneCommanderStub(name)
@@ -61,20 +63,34 @@ class DroneStub:
     def close_link(self):
         print(f"Closing link")
 
-class Drone:
-    def __init__(self, link_uri, name, control_loop, goal_func):
-        self.link_uri = link_uri
-        self.name = name
-        self.control_loop = control_loop
-        self.goal_func = goal_func
-        # goal_func(current_time, drone_positions): -> x_goal, y_goal, z_goal
-
 class ControlLoop:
-    def get(current_pos, target_pos, yaw, dt):
+    """A superclass with a template function for control loops."""
+    def get(self, current_pos: npt.NDArray, target_pos: npt.NDArray, yaw: float, dt: float) -> tuple[float, float, int]:
+        """Returns a roll angle, pitch angle, and thrust based off current position and target position.
+        
+        current_pos: A 3 element numpy array with x, y, and z components, representing the current position in cartesian form.
+        target_pos: A 3 element numpy array with x, y, and z components, representing the target position in cartesian form.
+        yaw: The current yaw angle in radians.
+        dt: The amount of time in seconds since the last time this was called.
+
+        Return value: A tuple of the roll angle in degrees, pitch angle in degrees, and thrust value, which is sent to the drone. 
+
+        """
         pass
 
 class PIDControlLoop(ControlLoop):
-    def __init__(self, name, Kp_xy, Kp_z, Ki_xy, Ki_z, Kd_xy, Kd_z):
+    """A PID control loop"""
+    def __init__(self, name: str, Kp_xy: float, Kp_z: float, Ki_xy: float, Ki_z: float, Kd_xy: float, Kd_z: float):
+        """Creates a PID control loop.
+        
+        name: Controller name
+        K_pxy: Lateral kP (proportional) constant
+        K_pz: Vertical kP (proportional) constant
+        K_ixy: Lateral kI (integral) constant
+        K_iz: Vertical kI (integral) constant
+        K_dxy: Lateral kD (derivative) constant
+        K_dz: Vertical kD (derivative) constant
+        """
         self.name = name
         self.Kp_xy = Kp_xy
         self.Kp_z = Kp_z
@@ -108,19 +124,60 @@ class PIDControlLoop(ControlLoop):
         print(f"[{self.name}] Error: {error}, Pitch: {pitch_deg:.2f}, Roll: {roll_deg:.2f}, Thrust: {thrust_cmd}")
         return pitch_deg, roll_deg, thrust_cmd
 
+class Drone:
+    """An instance of a drone."""
+    def __init__(self, link_uri: str, name: str, control_loop: ControlLoop, goal_func: Callable[[float, dict[str, tuple[float, float, float, float, float]]], None]):
+        """Creates a new Drone.
+        
+        link_uri: The URI of the drone.
+        Typically formatted as radio://<USB_INTERFACE>/<CHANNEL>/<BANDWIDTH>/<ADDRESS>.
+        name: The name of the drone. This MUST match the drone's object name in the VICON motion capture system.
+        control_loop: A ControlLoop which will be used to get roll, pitch, and thrust setpoints.
+        goal_func: A function which takes float with the current run time, and a dictionary of drone positions.
+        The dictionary is indexed by drone name and holds tuples (x, y, z, yaw, timestamp),
+        where x, y, z are the position in cartesian form, yaw is the yaw angle in radians,
+        and timestamp is timestamp when the latest position was recorded.
+        """
+        self.link_uri = link_uri
+        self.name = name
+        self.control_loop = control_loop
+        self.goal_func = goal_func
+        # goal_func(current_time, drone_positions): -> x_goal, y_goal, z_goal
+
 class DroneController:
-    """Example that connects to a Crazyflie and ramps the motors up/down and
-    the disconnects"""
+    """A DroneController which manages a set of drones and their motion capture objects.
+    Example:
+    
+    # Create URIs
+    drone1_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7')
+    drone2_uri = uri_helper.uri_from_env(default='radio://0/90/2M/E7E7E7E7E8')
+
+    # Create PID controllers
+    drone1_pid = PIDControlLoop('Drone1', 1.5, 2.0, 0.0, 0.0, 1.0, 0.8)
+    drone2_pid = PIDControlLoop('Drone1', 1.0, 2.4, 0.0, 0.0, 1.0, 0.8)
+
+    # Create drone objects
+    drone1 = Drone(drone1_uri, 'Drone1', drone1_pid, drone1_goal)
+    drone2 = Drone(drone2_uri, 'Drone2', drone2_pid, drone2_goal)
+
+    # Create controller and add drones
+    controller = DroneController()
+    controller.add_drone(drone1)
+    controller.add_drone(drone2)
+
+    # Connect drones and begin control.
+    controller.connect_drones()
+    """
 
     def __init__(self):
-        """ Initialize and run the example with the specified link_uri """
         self._mc = motioncapture.connect(mocap_system_type, {'hostname': host_name})
         self.drones = {}
         self.latest_positions = {}
         self.control = False
         self.position_thread = Thread(target=self._read_position_data, daemon=True)
 
-    def add_drone(self, drone):
+    def add_drone(self, drone: Drone):
+        """Adds a Drone to the controller"""
         cache_dir = "./%scache" % drone.name
         # drone._cf = DroneStub(drone.name)
         drone._cf = Crazyflie(rw_cache=cache_dir)
@@ -144,6 +201,7 @@ class DroneController:
             self.cleanup()
 
     def connect_drones(self):
+        """Connects all to added drones and begins flight. Control can be cancelled by pressing ESC or Ctrl-C."""
         self.control = True
         self.position_thread.start()
         self.key_listener = keyboard.Listener(on_press=self.on_press)
@@ -180,7 +238,7 @@ class DroneController:
         print('Disconnected from %s' % link_uri)
 
     def _read_position_data(self):
-        """ Reads position data from the motion capture system and returns x,y,z, yaw, and a timestamp """
+        """Run in a separate thread, and pulls motion capture data from the VICON server"""
         while self.control:
             self._mc.waitForNextFrame()
             for name, obj in self._mc.rigidBodies.items():
@@ -249,7 +307,7 @@ class DroneController:
             drone._cf.close_link()
 
 
-def drone1_goal(run_time, controller):
+def drone1_goal(run_time: float, controller: DroneController):
     # Set goal positions as a function of time
     if run_time < 3 or run_time > 10:
         x_goal = 0
@@ -261,7 +319,7 @@ def drone1_goal(run_time, controller):
 
     return x_goal, y_goal, z_goal
 
-def drone2_goal(run_time, controller):
+def drone2_goal(run_time: float, controller: DroneController):
     # Set goal positions as a function of time
     x_goal = 1.0
     y_goal = 0
@@ -281,9 +339,9 @@ if __name__ == '__main__':
     drone2_uri = uri_helper.uri_from_env(default='radio://0/90/2M/E7E7E7E7E8')
     drone1_pid = PIDControlLoop('Drone1', 1.5, 2.0, 0.0, 0.0, 1.0, 0.8)
     drone2_pid = PIDControlLoop('Drone1', 1.0, 2.4, 0.0, 0.0, 1.0, 0.8)
-    # drone1 = Drone(drone1_uri, 'Drone1', drone1_pid, drone1_goal)
-    drone2 = Drone(drone2_uri, 'Drone2', drone2_pid, drone2_goal)
+    drone1 = Drone(drone1_uri, 'Drone1', drone1_pid, drone2_goal)
+    # drone2 = Drone(drone2_uri, 'Drone2', drone2_pid, drone2_goal)
     controller = DroneController()
-    # controller.add_drone(drone1)
-    controller.add_drone(drone2)
+    controller.add_drone(drone1)
+    # controller.add_drone(drone2)
     controller.connect_drones()
