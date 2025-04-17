@@ -262,7 +262,6 @@ class DroneController:
                 yaw = math.atan2(2 * (q_w * q_z + q_x * q_y), 1 - 2 * (q_y * q_y + q_z * q_z))
                 timestamp = time.time()
                 self.latest_positions[name] = (pos[0], pos[1], pos[2], yaw, timestamp)
-                time.sleep(0.02) # FIXME: Lower this?
 
     def _get_position_data(self, name):
         if name in self.latest_positions:
@@ -337,8 +336,8 @@ if __name__ == '__main__':
 
     drone1_uri = uri_helper.uri_from_env(default='radio://0/80/2M/E7E7E7E7E7') # radio://USB_ID/CHANNEL/DATA_RATE/ADDRESS
     drone2_uri = uri_helper.uri_from_env(default='radio://0/90/2M/E7E7E7E7E8')
-    drone1_pid = PIDControlLoop('Drone1', 1.5, 2.0, 0.0, 0.0, 1.0, 0.8)
-    drone2_pid = PIDControlLoop('Drone1', 1.0, 2.4, 0.0, 0.0, 1.0, 0.8)
+    drone1_pid = PIDControlLoop('Drone1', 0.5, 2.4, 0.0, 0.0, 0.5, 0.8)
+    drone2_pid = PIDControlLoop('Drone2', 0.5, 2.4, 0.0, 0.0, 0.5, 0.8)
     drone1 = Drone(drone1_uri, 'Drone1', drone1_pid, drone2_goal)
     # drone2 = Drone(drone2_uri, 'Drone2', drone2_pid, drone2_goal)
     controller = DroneController()
