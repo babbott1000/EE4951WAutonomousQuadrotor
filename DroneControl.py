@@ -29,28 +29,31 @@ ground_object_name = 'Drone2'
 
 logging.basicConfig(level=logging.ERROR)
 
-class DummyCommander:
+class DroneCommanderStub:
+    """A stub for a CrazyFlie commander"""
     def __init__(self, name):
         self.name = name
 
     def send_setpoint(self, roll, pitch, yawrate, thrust):
         pass
 
-class DummyCallbackManager:
+class DroneCallbackManagerStub:
+    """A stub for callbacks in a Drone"""
     def __init__(self, name):
         self.name = name
 
     def add_callback(self, _):
         print(f"Adding callback to {self.name}")
 
-class DummyDrone:
+class DroneStub:
+    """A stub a Drone"""
     def __init__(self, name):
         self.name = name
-        self.commander = DummyCommander(name)
-        self.connected = DummyCallbackManager("connected")
-        self.disconnected = DummyCallbackManager("disconnected")
-        self.connection_failed = DummyCallbackManager("connection_failed")
-        self.connection_lost = DummyCallbackManager("connection_lost")
+        self.commander = DroneCommanderStub(name)
+        self.connected = DroneCallbackManagerStub("connected")
+        self.disconnected = DroneCallbackManagerStub("disconnected")
+        self.connection_failed = DroneCallbackManagerStub("connection_failed")
+        self.connection_lost = DroneCallbackManagerStub("connection_lost")
     
     def open_link(self, uri):
         print(f"Opening link to {uri}")
@@ -119,7 +122,7 @@ class DroneController:
 
     def add_drone(self, drone):
         cache_dir = "./%scache" % drone.name
-        # drone._cf = DummyDrone(drone.name) 
+        # drone._cf = DroneStub(drone.name)
         drone._cf = Crazyflie(rw_cache=cache_dir)
 
         drone._cf.connected.add_callback(self._connected)
