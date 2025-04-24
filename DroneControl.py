@@ -19,7 +19,7 @@ from cflib.utils import uri_helper
 TimeSize = 5
 
 # The host name or ip address of the mocap system
-host_name = '128.101.167.111'
+host_name = '128.101.167.111' # PLEASE UPDATE THIS IF NECESSARY
 
 # The type of the mocap system
 # Valid options are: 'vicon', 'optitrack', 'optitrack_closed_source', 'qualisys', 'nokov', 'vrpn', 'motionanalysis'
@@ -174,6 +174,7 @@ class DroneController:
         self.drones = {}
         self.latest_positions = {}
         self.control = False
+        self._pull_position_data()
         self.position_thread = Thread(target=self._read_position_data, daemon=True)
 
     def add_drone(self, drone: Drone):
@@ -237,33 +238,37 @@ class DroneController:
         """Callback when the Crazyflie is disconnected (called in all cases)"""
         print('Disconnected from %s' % link_uri)
 
+    def _pull_position_data(self):
+        self._mc.waitForNextFrame()
+        for name, obj in self._mc.rigidBodies.items():
+            # Position data is sent as [x, y, z]
+            pos = obj.position
+            # Rotation data is sent as a quaternion object with w,x,y,z values
+            q_w = obj.rotation.w
+            q_x = obj.rotation.x
+            q_y = obj.rotation.y
+            q_z = obj.rotation.z
+
+            # Sometimes Vicon sends data packets that have x, y, and z as either extremely large values or all zero (they're floats so something like 1e-30)
+            # Discard that packet and wait for the next one
+            # This is a temporary solution until a more reliable way to detect those bad packets is found
+            # while ((np.abs(pos[0]) < 1.0e-9 or np.abs(pos[0]) > 1.0e4) or (np.abs(pos[1]) < 1.0e-9 or np.abs(pos[1]) > 1.0e4) or (np.abs(pos[2]) < 1.0e-9 or np.abs(pos[2]) > 1.0e4)):
+            if np.abs(pos[0]) < 0.000000001 or np.abs(pos[0]) > 10000 or np.abs(
+                    pos[1]) < 0.000000001 or np.abs(pos[1]) > 10000 or np.abs(
+                    pos[2]) < 0.000000001 or np.abs(pos[2]) > 10000:
+                continue
+
+            yaw = math.atan2(2 * (q_w * q_z + q_x * q_y), 1 - 2 * (q_y * q_y + q_z * q_z))
+            timestamp = time.time()
+            self.latest_positions[name] = (pos[0], pos[1], pos[2], yaw, timestamp)
+
     def _read_position_data(self):
         """Run in a separate thread, and pulls motion capture data from the VICON server"""
         while self.control:
-            self._mc.waitForNextFrame()
-            for name, obj in self._mc.rigidBodies.items():
-                # Position data is sent as [x, y, z]
-                pos = obj.position
-                # Rotation data is sent as a quaternion object with w,x,y,z values
-                q_w = obj.rotation.w
-                q_x = obj.rotation.x
-                q_y = obj.rotation.y
-                q_z = obj.rotation.z
+            self._pull_position_data()
 
-                # Sometimes Vicon sends data packets that have x, y, and z as either extremely large values or all zero (they're floats so something like 1e-30)
-                # Discard that packet and wait for the next one
-                # This is a temporary solution until a more reliable way to detect those bad packets is found
-                # while ((np.abs(pos[0]) < 1.0e-9 or np.abs(pos[0]) > 1.0e4) or (np.abs(pos[1]) < 1.0e-9 or np.abs(pos[1]) > 1.0e4) or (np.abs(pos[2]) < 1.0e-9 or np.abs(pos[2]) > 1.0e4)):
-                if np.abs(pos[0]) < 0.000000001 or np.abs(pos[0]) > 10000 or np.abs(
-                        pos[1]) < 0.000000001 or np.abs(pos[1]) > 10000 or np.abs(
-                        pos[2]) < 0.000000001 or np.abs(pos[2]) > 10000:
-                    continue
-
-                yaw = math.atan2(2 * (q_w * q_z + q_x * q_y), 1 - 2 * (q_y * q_y + q_z * q_z))
-                timestamp = time.time()
-                self.latest_positions[name] = (pos[0], pos[1], pos[2], yaw, timestamp)
-
-    def _get_position_data(self, name):
+    def get_position_data(self, name):
+        """Gets known position data for a given drone. Returns all zeroes if unknown."""
         if name in self.latest_positions:
             return self.latest_positions[name]
         else:
@@ -291,8 +296,8 @@ class DroneController:
             for drone in self.drones.values():
                 x_goal, y_goal, z_goal = drone.goal_func(run_time, self)
 
-                X_new, Y_new, Z_new, Yaw, new_time = self._get_position_data(drone.name)
-                # print(self._get_position_data(drone.name))
+                X_new, Y_new, Z_new, Yaw, new_time = self.get_position_data(drone.name)
+                # print(self.get_position_data(drone.name))
 
                 pitch, roll, thrust = drone.control_loop.get(np.array((X_new, Y_new, Z_new)), np.array((x_goal, y_goal, z_goal)), Yaw, dt)
 
@@ -304,30 +309,6 @@ class DroneController:
         for drone in self.drones.values():
             drone._cf.commander.send_setpoint(0, 0, 0, 0)
             drone._cf.close_link()
-
-
-def drone1_goal(run_time: float, controller: DroneController):
-    # Set goal positions as a function of time
-    if run_time < 3 or run_time > 10:
-        x_goal = 0
-        y_goal = 0
-        z_goal = 1.0
-    else:
-        x_goal, y_goal, z_box, _, _ = controller._get_position_data(ground_object_name)
-        z_goal = z_box + 0.5
-
-    return x_goal, y_goal, z_goal
-
-def drone2_goal(run_time: float, controller: DroneController):
-    # Set goal positions as a function of time
-    x_goal = 1.0
-    y_goal = 0
-    if run_time > 10:
-        z_goal = 13 / 3 - run_time / 3 # 2 * (run_time * (run_time - 200)) / -100 # 1.0
-    else:
-        z_goal = 1.0
-
-    return x_goal, y_goal, z_goal
 
 
 if __name__ == '__main__':
