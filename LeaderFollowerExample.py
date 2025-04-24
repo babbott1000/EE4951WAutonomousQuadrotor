@@ -1,6 +1,6 @@
 from pynput import keyboard
 
-from DroneControl import *
+from DroneControlLib import *
 
 MOVE_INCREMENT_SIZE = 0.25
 DRONE_OFFSET = 0.5

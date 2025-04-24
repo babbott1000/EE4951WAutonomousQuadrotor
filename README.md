@@ -40,6 +40,6 @@ It may help to also have the drones on separate channels. This can be changed by
 - Run any script using `python <script>` while the virtual environment is activated.
 - You can deactivate the virtual environment early by running `deactivate` at any time.
 - On subsequent sessions, remember to reactivate your virtual environment before running scripts.
-- In order to use DroneControl in a separate file, add `from DroneControl import *` to your file and make sure DroneControl.py is in the same directory as your new file.
+- In order to use DroneControlLib in a separate file, add `from DroneControlLib import *` to your file and make sure DroneControlLib.py is in the same directory as your new file.
 
 Our shared folder in Google Drive can be found [here](https://drive.google.com/drive/u/0/folders/1BkDMDv6y58tHEz6p9y0mAqqVNIxwarCQ). (Requires a UMN google account)
