@@ -82,6 +82,7 @@ class PIDControlLoop(ControlLoop):
     """A PID control loop"""
     def __init__(self, name: str, Kp_xy: float, Kp_z: float, Ki_xy: float, Ki_z: float, Kd_xy: float, Kd_z: float):
         """Creates a PID control loop.
+        FIXME: Integral term is ignored and may cause errors if implemented
         
         name: Controller name
         K_pxy: Lateral kP (proportional) constant
