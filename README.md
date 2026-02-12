@@ -23,6 +23,17 @@
 | Julian Klemann     | klema038@umn.edu |
 | Ben Abbott         | abbot327@umn.edu |
 
+# 2026 Senior Design group
+
+## Members:
+
+| Name               | UMN Email        |
+| ------------------ | :--------------- |
+| Sam Fider          | fider009@umn.edu |
+| Finn Hamilton      | hamil876@umn.edu |
+| Owen Hobbs         | hobbs178@umn.edu |
+| Max Yantes         | yante011@umn.edu |
+
 The only supported versions of Python are 3.11.X.
 
 ## Installation Instructions
